@@ -699,6 +699,8 @@
       { id: 'ex_leg_curl', name: 'Curl femoral sentado', group: 'Piernas', equipment: 'Máquina #07', notes: 'Bajada lenta en 2–3s' },
       { id: 'ex_glute_bridge', name: 'Puente de glúteos', group: 'Piernas', equipment: 'Peso corporal / Barra', notes: 'Apretar glúteos 2s arriba' },
       { id: 'ex_calf_raise', name: 'Elevación de pantorrillas', group: 'Piernas', equipment: 'Máquina / Escalón', notes: 'Recorrido completo' },
+      { id: 'ex_adductor', name: 'Aductor en máquina', group: 'Piernas', equipment: 'Máquina', notes: 'Control en apertura, pausa 1s al cerrar' },
+      { id: 'ex_abductor', name: 'Abductor en máquina', group: 'Piernas', equipment: 'Máquina', notes: 'Torso firme, sin rebotar' },
       { id: 'ex_plank', name: 'Plancha abdominal (seg)', group: 'Core', equipment: 'Peso corporal', notes: 'Anotar segundos en Reps, peso 0' },
       { id: 'ex_abs_row', name: 'Abdominales en máquina / remador', group: 'Core', equipment: 'Máquina / Colchoneta', notes: 'Exhalar al contraer' }
     ];
@@ -825,7 +827,7 @@
     ];
 
     return {
-      version: 2,
+      version: 2.1,
       profile: {
         name: 'Juan Diego',
         age: 22,
@@ -872,7 +874,17 @@
     if (!Array.isArray(s.foods) || !s.foods.length) s.foods = def.foods;
     if (!s.foodLogs || typeof s.foodLogs !== 'object') s.foodLogs = {};
     if (!s.habits || typeof s.habits !== 'object') s.habits = {};
-    s.version = 2;
+    const prevVer = Number((raw && raw.version) || 0);
+    if (prevVer < 2.1) {
+      const namesLower = s.exercises.map(e => (e.name || '').toLowerCase());
+      if (!namesLower.some(n => n.includes('aductor'))) {
+        s.exercises.push({ id: 'ex_adductor', name: 'Aductor en máquina', group: 'Piernas', equipment: 'Máquina', notes: 'Control en apertura, pausa 1s al cerrar' });
+      }
+      if (!namesLower.some(n => n.includes('abductor'))) {
+        s.exercises.push({ id: 'ex_abductor', name: 'Abductor en máquina', group: 'Piernas', equipment: 'Máquina', notes: 'Torso firme, sin rebotar' });
+      }
+    }
+    s.version = 2.1;
     return s;
   }
 
@@ -1559,7 +1571,10 @@
                 <div class="sub">${esc(ex.equipment || 'Libre')}${ex.notes ? ' · ' + esc(ex.notes) : ''}</div>
                 ${last ? `<div class="muted num mt-8">Última vez (${formatDateES(last.date, true)}): ${last.sets.map(s => `${round1(toUnit(s.w, last.unit, state.profile.unit))}×${s.r}`).join(', ')} ${state.profile.unit}</div>` : ''}
               </div>
-              <button class="icon-btn" style="color:#fda4af;" title="Eliminar" onclick="deleteExercise('${ex.id}')">✕</button>
+              <div class="row" style="gap:6px;">
+                <button class="icon-btn" title="Editar ejercicio" onclick="openExerciseModal('${ex.id}')">✎</button>
+                <button class="icon-btn" style="color:#fda4af;" title="Eliminar" onclick="deleteExercise('${ex.id}')">✕</button>
+              </div>
             </div>
           </div>
         `;
@@ -1654,7 +1669,10 @@
                 }
                 ${lib && lib.notes ? `<div class="muted" style="margin-top:2px;">💡 ${esc(lib.notes)}</div>` : ''}
               </div>
-              <button class="btn btn-xs btn-secondary num" onclick="startRest(${ex.restSec}, '${esc(ex.name)}')">⏱ ${ex.restSec}s</button>
+              <div class="row" style="gap:5px;flex-shrink:0;">
+                <button class="btn btn-xs btn-secondary num" onclick="startRest(${ex.restSec}, '${esc(ex.name)}')">⏱ ${ex.restSec}s</button>
+                <button class="btn btn-xs btn-ghost" style="color:var(--text-muted);padding:4px 6px;" title="Quitar de esta sesión" onclick="removeSessionEx(${exIdx})">✕</button>
+              </div>
             </div>
 
             <div class="set-row" style="border-bottom:1px solid var(--border);padding-bottom:4px;">
@@ -1735,6 +1753,15 @@
     render();
   };
 
+  window.removeSessionEx = function(exIdx) {
+    if (!state.activeSession) return;
+    if (state.activeSession.exercises.length <= 1) return showToast('Debe quedar al menos 1 ejercicio');
+    if (!confirm('¿Quitar este ejercicio de la sesión actual?')) return;
+    state.activeSession.exercises.splice(exIdx, 1);
+    saveState();
+    render();
+  };
+
   window.removeSessionSet = function(exIdx, setIdx) {
     const ex = state.activeSession.exercises[exIdx];
     if (ex.sets.length <= 1) return showToast('Debe quedar al menos 1 serie');
@@ -1758,12 +1785,15 @@
     openModal(`
       <div class="between mb-12">
         <h2>Agregar ejercicio a la sesión</h2>
-        <button class="icon-btn" onclick="closeModal()">✕</button>
+        <div class="row" style="gap:6px;">
+          <button class="btn btn-secondary btn-xs" onclick="openExerciseModal('', 'session')">+ Nuevo</button>
+          <button class="icon-btn" onclick="closeModal()">✕</button>
+        </div>
       </div>
-      <div class="col" style="gap:8px;">
+      <div class="col" style="gap:8px;max-height:60dvh;overflow-y:auto;">
         ${state.exercises.map(ex => `
           <button class="card-soft between" style="text-align:left;" onclick="addExToSession('${ex.id}')">
-            <div><div style="font-weight:600;">${esc(ex.name)}</div><div class="sub">${esc(ex.group)}</div></div>
+            <div><div style="font-weight:600;">${esc(ex.name)}</div><div class="sub">${esc(ex.group)}${ex.equipment ? ' · ' + esc(ex.equipment) : ''}</div></div>
             <span class="badge b-green">+ Agregar</span>
           </button>
         `).join('')}
@@ -1900,8 +1930,11 @@
 
       <div class="between mb-8">
         <h3>Ejercicios (${rt.exercises.length})</h3>
-        <select style="width:auto;max-width:58%;padding:6px 10px;font-size:12.5px;" onchange="if(this.value){addExToRoutineEdit(this.value);this.value='';}">
-          <option value="">+ Añadir ejercicio...</option>
+        <button class="btn btn-secondary btn-xs" onclick="openExerciseModal('', 'routine')">+ Crear ejercicio</button>
+      </div>
+      <div class="field">
+        <select style="padding:8px 10px;font-size:13px;" onchange="if(this.value){addExToRoutineEdit(this.value);this.value='';}">
+          <option value="">+ Añadir ejercicio existente a esta rutina...</option>
           ${state.exercises.map(e => `<option value="${e.id}">${esc(e.name)} (${esc(e.group)})</option>`).join('')}
         </select>
       </div>
@@ -1974,39 +2007,87 @@
     showToast('Rutina eliminada');
   };
 
-  window.openExerciseModal = function() {
+  let exerciseModalReturn = null;
+
+  window.openExerciseModal = function(exId = '', returnCtx = null) {
+    exerciseModalReturn = returnCtx;
+    const existing = exId ? state.exercises.find(e => e.id === exId) : null;
     const groups = ['Pecho', 'Espalda', 'Hombros', 'Bíceps', 'Tríceps', 'Piernas', 'Core', 'Otro'];
     openModal(`
       <div class="between mb-12">
-        <h2>Nuevo ejercicio</h2>
-        <button class="icon-btn" onclick="closeModal()">✕</button>
+        <h2>${existing ? 'Editar ejercicio' : 'Nuevo ejercicio'}</h2>
+        <button class="icon-btn" onclick="cancelExerciseModal()">✕</button>
       </div>
-      <div class="field"><label class="field-label">Nombre del ejercicio</label><input id="newExName" placeholder="Ej. Curl inclinado con mancuernas" /></div>
+      <div class="field"><label class="field-label">Nombre del ejercicio</label><input id="newExName" placeholder="Ej. Aductor en máquina" value="${existing ? esc(existing.name) : ''}" /></div>
       <div class="grid-2">
         <div class="field"><label class="field-label">Grupo muscular</label>
-          <select id="newExGroup">${groups.map(g => `<option value="${g}">${g}</option>`).join('')}</select>
+          <select id="newExGroup">${groups.map(g => `<option value="${g}" ${existing && existing.group === g ? 'selected' : ''}>${g}</option>`).join('')}</select>
         </div>
-        <div class="field"><label class="field-label">Equipo / Máquina</label><input id="newExEquip" placeholder="Ej. Máquina #18" /></div>
+        <div class="field"><label class="field-label">Equipo / Máquina</label><input id="newExEquip" placeholder="Ej. Máquina #18" value="${existing ? esc(existing.equipment || '') : ''}" /></div>
       </div>
-      <div class="field"><label class="field-label">Notas técnicas (opcional)</label><input id="newExNotes" placeholder="Ej. Bajar en 3 segundos" /></div>
-      <button class="btn btn-primary btn-full" onclick="saveNewExercise()">Guardar en biblioteca</button>
+      <div class="field"><label class="field-label">Notas técnicas (opcional)</label><input id="newExNotes" placeholder="Ej. Bajar en 3 segundos" value="${existing ? esc(existing.notes || '') : ''}" /></div>
+      <button class="btn btn-primary btn-full" onclick="saveNewExercise('${existing ? existing.id : ''}')">${existing ? 'Guardar cambios' : 'Guardar en biblioteca'}</button>
     `);
   };
 
-  window.saveNewExercise = function() {
+  window.cancelExerciseModal = function() {
+    const ctx = exerciseModalReturn;
+    exerciseModalReturn = null;
+    if (ctx === 'routine' && editingRoutine) renderRoutineEditorModal();
+    else if (ctx === 'workout' && editingWorkout) renderWorkoutEditorModal();
+    else if (ctx === 'session') openAddExerciseToSession();
+    else closeModal();
+  };
+
+  window.saveNewExercise = function(existingId = '') {
     const name = document.getElementById('newExName').value.trim();
     if (!name) return showToast('Escribe el nombre del ejercicio');
-    state.exercises.push({
-      id: uid('ex'),
-      name,
-      group: document.getElementById('newExGroup').value,
-      equipment: document.getElementById('newExEquip').value.trim() || 'Libre',
-      notes: document.getElementById('newExNotes').value.trim()
-    });
+    const group = document.getElementById('newExGroup').value;
+    const equipment = document.getElementById('newExEquip').value.trim() || 'Libre';
+    const notes = document.getElementById('newExNotes').value.trim();
+
+    if (existingId) {
+      const target = state.exercises.find(e => e.id === existingId);
+      if (target) {
+        target.name = name;
+        target.group = group;
+        target.equipment = equipment;
+        target.notes = notes;
+      }
+      // Keep cached names synced across history and active session
+      state.workouts.forEach(wk => (wk.exercises || []).forEach(e => { if (e.exId === existingId) e.name = name; }));
+      if (state.activeSession) {
+        (state.activeSession.exercises || []).forEach(e => { if (e.exId === existingId) e.name = name; });
+      }
+      saveState();
+      closeModal();
+      render();
+      showToast('Ejercicio actualizado');
+      return;
+    }
+
+    const created = { id: uid('ex'), name, group, equipment, notes };
+    state.exercises.push(created);
     saveState();
-    closeModal();
-    render();
-    showToast('Ejercicio agregado');
+
+    const ctx = exerciseModalReturn;
+    exerciseModalReturn = null;
+    if (ctx === 'routine' && editingRoutine) {
+      editingRoutine.exercises.push({ exId: created.id, sets: 3, repRange: '10-12', restSec: 90 });
+      renderRoutineEditorModal();
+      showToast(`"${name}" creado y añadido a la rutina`);
+    } else if (ctx === 'workout' && editingWorkout) {
+      editingWorkout.exercises.push({ exId: created.id, name: created.name, notes: '', sets: [{ w: 0, r: 10, done: true }] });
+      renderWorkoutEditorModal();
+      showToast(`"${name}" creado y añadido a la sesión`);
+    } else if (ctx === 'session' && state.activeSession) {
+      addExToSession(created.id);
+      showToast(`"${name}" creado y añadido a la sesión`);
+    } else {
+      closeModal();
+      render();
+      showToast('Ejercicio agregado');
+    }
   };
 
   window.deleteExercise = function(id) {
@@ -2530,7 +2611,10 @@
                   <strong style="color:#6ee7b7;">${esc(wk.routineName)}</strong>
                   <div class="sub num">${wk.durationMin || 45} min · ${st.setsCount} series · ${st.vol.toLocaleString()} ${state.profile.unit}</div>
                 </div>
-                <button class="btn-xs btn-danger" onclick="deleteWorkout('${wk.id}')">Eliminar</button>
+                <div class="row" style="gap:5px;">
+                  <button class="btn-xs btn-secondary" onclick="openWorkoutEditor('${wk.id}')">✎ Editar</button>
+                  <button class="btn-xs btn-danger" onclick="deleteWorkout('${wk.id}')">Eliminar</button>
+                </div>
               </div>
               ${(wk.exercises || []).map(ex => `
                 <div style="font-size:12.5px;padding:4px 0;border-top:1px solid rgba(148,163,184,0.08);">
@@ -2586,6 +2670,136 @@
     ui.calSelectedDate = wk.date;
     ui.progressSub = 'calendar';
     setTab('progress');
+  };
+
+  let editingWorkout = null;
+
+  window.openWorkoutEditor = function(wkId) {
+    const wk = state.workouts.find(w => w.id === wkId);
+    if (!wk) return;
+    editingWorkout = JSON.parse(JSON.stringify(wk));
+    if (!editingWorkout.unit) editingWorkout.unit = state.profile.unit;
+    renderWorkoutEditorModal();
+  };
+
+  function renderWorkoutEditorModal() {
+    const wk = editingWorkout;
+    if (!wk) return;
+    openModal(`
+      <div class="between mb-12">
+        <h2>Editar entrenamiento</h2>
+        <button class="icon-btn" onclick="closeWorkoutEditor()">✕</button>
+      </div>
+      <div class="grid-2">
+        <div class="field"><label class="field-label">Fecha</label><input type="date" value="${esc(wk.date)}" onchange="updateWkEditField('date', this.value)" /></div>
+        <div class="field"><label class="field-label">Duración (min)</label><input type="number" min="1" value="${wk.durationMin || 45}" onchange="updateWkEditField('durationMin', Number(this.value)||45)" /></div>
+      </div>
+      <div class="field"><label class="field-label">Nombre de la sesión</label><input type="text" value="${esc(wk.routineName)}" onchange="updateWkEditField('routineName', this.value)" /></div>
+
+      <div class="between mb-8">
+        <h3>Ejercicios (${wk.exercises.length})</h3>
+        <button class="btn btn-secondary btn-xs" onclick="openExerciseModal('', 'workout')">+ Crear ejercicio</button>
+      </div>
+
+      <div class="col" style="gap:10px;max-height:42dvh;overflow-y:auto;margin-bottom:12px;">
+        ${wk.exercises.map((ex, exIdx) => `
+          <div class="card-soft">
+            <div class="between mb-8" style="gap:6px;">
+              <select style="padding:7px 9px;font-size:13px;font-weight:600;flex:1;" onchange="changeWkEditExercise(${exIdx}, this.value)">
+                ${state.exercises.map(lib => `<option value="${lib.id}" ${lib.id === ex.exId ? 'selected' : ''}>${esc(lib.name)} (${esc(lib.group)})</option>`).join('')}
+                ${!state.exercises.some(lib => lib.id === ex.exId) ? `<option value="${esc(ex.exId)}" selected>${esc(ex.name)} (actual)</option>` : ''}
+              </select>
+              <button class="btn-xs btn-danger" title="Quitar ejercicio" onclick="removeWkEditEx(${exIdx})">✕</button>
+            </div>
+
+            ${(ex.sets || []).map((st, sIdx) => `
+              <div class="row" style="gap:6px;margin-bottom:6px;">
+                <span class="muted num" style="width:18px;text-align:center;">${sIdx + 1}</span>
+                <input class="num" type="number" step="0.5" inputmode="decimal" style="padding:6px;text-align:center;" value="${st.w}" placeholder="Peso" onchange="updateWkEditSet(${exIdx},${sIdx},'w',this.value)" />
+                <span class="muted">${wk.unit} ×</span>
+                <input class="num" type="number" step="1" inputmode="numeric" style="padding:6px;text-align:center;" value="${st.r}" placeholder="Reps" onchange="updateWkEditSet(${exIdx},${sIdx},'r',this.value)" />
+                <button class="btn-ghost" style="padding:4px;color:var(--text-muted);" onclick="removeWkEditSet(${exIdx},${sIdx})">✕</button>
+              </div>
+            `).join('')}
+
+            <div class="between mt-8" style="gap:6px;">
+              <button class="btn btn-secondary btn-xs" onclick="addWkEditSet(${exIdx})">+ Serie</button>
+              <input type="text" placeholder="Nota..." value="${esc(ex.notes || '')}" style="padding:5px 8px;font-size:12px;max-width:65%;" onchange="updateWkEditExNote(${exIdx}, this.value)" />
+            </div>
+          </div>
+        `).join('')}
+      </div>
+
+      <div class="field">
+        <select style="padding:8px 10px;font-size:13px;" onchange="if(this.value){addExToWkEdit(this.value);this.value='';}">
+          <option value="">+ Añadir otro ejercicio a esta sesión...</option>
+          ${state.exercises.map(e => `<option value="${e.id}">${esc(e.name)} (${esc(e.group)})</option>`).join('')}
+        </select>
+      </div>
+
+      <div class="field">
+        <label class="field-label">Notas de la sesión</label>
+        <input type="text" value="${esc(wk.notes || '')}" onchange="updateWkEditField('notes', this.value)" />
+      </div>
+
+      <button class="btn btn-primary btn-full" onclick="saveWorkoutEdit()">Guardar cambios del entrenamiento</button>
+    `);
+  }
+
+  window.closeWorkoutEditor = function() { editingWorkout = null; closeModal(); };
+  window.updateWkEditField = function(k, v) { if (editingWorkout) editingWorkout[k] = v; };
+  window.changeWkEditExercise = function(exIdx, newExId) {
+    const lib = state.exercises.find(e => e.id === newExId);
+    if (!lib || !editingWorkout) return;
+    editingWorkout.exercises[exIdx].exId = lib.id;
+    editingWorkout.exercises[exIdx].name = lib.name;
+    renderWorkoutEditorModal();
+  };
+  window.updateWkEditSet = function(exIdx, sIdx, k, v) {
+    if (!editingWorkout) return;
+    editingWorkout.exercises[exIdx].sets[sIdx][k] = Number(v) || 0;
+  };
+  window.addWkEditSet = function(exIdx) {
+    const sets = editingWorkout.exercises[exIdx].sets;
+    const prev = sets[sets.length - 1] || { w: 0, r: 10 };
+    sets.push({ w: prev.w, r: prev.r, done: true });
+    renderWorkoutEditorModal();
+  };
+  window.removeWkEditSet = function(exIdx, sIdx) {
+    const sets = editingWorkout.exercises[exIdx].sets;
+    if (sets.length <= 1) return showToast('Debe quedar al menos 1 serie');
+    sets.splice(sIdx, 1);
+    renderWorkoutEditorModal();
+  };
+  window.updateWkEditExNote = function(exIdx, v) {
+    if (editingWorkout) editingWorkout.exercises[exIdx].notes = v;
+  };
+  window.removeWkEditEx = function(exIdx) {
+    if (editingWorkout.exercises.length <= 1) return showToast('Debe quedar al menos 1 ejercicio');
+    editingWorkout.exercises.splice(exIdx, 1);
+    renderWorkoutEditorModal();
+  };
+  window.addExToWkEdit = function(exId) {
+    const lib = state.exercises.find(e => e.id === exId);
+    if (!lib || !editingWorkout) return;
+    editingWorkout.exercises.push({ exId: lib.id, name: lib.name, notes: '', sets: [{ w: 0, r: 10, done: true }] });
+    renderWorkoutEditorModal();
+  };
+  window.saveWorkoutEdit = function() {
+    if (!editingWorkout) return;
+    const idx = state.workouts.findIndex(w => w.id === editingWorkout.id);
+    if (idx >= 0) {
+      state.workouts[idx] = editingWorkout;
+      ui.calSelectedDate = editingWorkout.date;
+      const [y, m] = editingWorkout.date.split('-').map(Number);
+      ui.calYear = y;
+      ui.calMonth = m - 1;
+    }
+    editingWorkout = null;
+    saveState();
+    closeModal();
+    render();
+    showToast('Entrenamiento actualizado');
   };
 
   window.deleteWorkout = function(wkId) {
